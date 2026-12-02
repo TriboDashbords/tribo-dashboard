@@ -117,8 +117,10 @@ var GROUP_RULE = {
     '(2.1.1) Колодки тормозные МШС': 'МПС'
   },
   // Об'єднання: усі товари, в шляху груп яких є збіг, показуються однією групою (сильніше за _groups)
+  // sub — сегмент шляху, після якого береться назва підгрупи (якщо далі нічого — сам цей сегмент)
   MERGE_GROUPS: [
-    { test: /армастар/i, name: 'Армастар (профіль склопластиковий)' }
+    { test: /армастар/i, name: 'Армастар (профіль склопластиковий)', sub: /армастар/i },
+    { test: /(^| > )Продукція Дафмі( > |$)/i, name: 'Продукція Дафмі', sub: /^продукція дафмі$/i }
   ],
   PATH_SEPARATOR: ' > '
 };
@@ -1766,9 +1768,22 @@ function apiPlanFact(month) {
 }
 
 /** Назва продуктової групи для шляху груп. */
-function pfGroupName_(path, gmap) {
+function pfGroupName_(path, gmap) { return pfGroupInfo_(path, gmap).g; }
+
+/** Група і (для об'єднаних груп) підгрупа: {g, sg}. */
+function pfGroupInfo_(path, gmap) {
   var mg = GROUP_RULE.MERGE_GROUPS || [];
-  for (var i = 0; i < mg.length; i++) if (mg[i].test.test(path || '')) return mg[i].name;
+  for (var i = 0; i < mg.length; i++) {
+    if (!mg[i].test.test(path || '')) continue;
+    var parts = String(path).split(GROUP_RULE.PATH_SEPARATOR).map(function (x) { return x.trim(); }), at = -1;
+    for (var j = parts.length - 1; j >= 0; j--) if (mg[i].sub && mg[i].sub.test(parts[j])) { at = j; break; }
+    var sg = at < 0 ? parts[parts.length - 1] : (parts[at + 1] || parts[at]);
+    return { g: mg[i].name, sg: sg };
+  }
+  return { g: pfGroupNameBase_(path, gmap), sg: null };
+}
+
+function pfGroupNameBase_(path, gmap) {
   if (gmap[path]) return gmap[path];
   if (!path) return '(без групи)';
   var res = resolveProductGroup_(path);
@@ -1799,29 +1814,42 @@ function buildPlanFact_(items, clientRows, gmap, units) {
     })
       .filter(function (o) { return o.f || o.q; }).sort(byF);
   }
+  // підгрупи (лише для об'єднаних груп, напр. Армастар, Дафмі)
+  function addSub(g, sg, r) {
+    if (!sg) return;
+    g.sg = g.sg || {};
+    if (!g.sg[sg]) { g.sg[sg] = blank(sg); g.sg[sg].it = {}; }
+    acc(g.sg[sg], r); addItem(g.sg[sg].it, r);
+  }
+  function groupOut(o) {
+    fin(o); o.it = itemsOut(o.it);
+    if (o.sg) o.sg = Object.keys(o.sg).map(function (k) { var x = fin(o.sg[k]); x.it = itemsOut(x.it); return x; })
+      .filter(function (x) { return x.f || x.it.length; }).sort(byF);
+    return o;
+  }
   var totals = blank('Усього'), groups = {}, cl = {};
   items.forEach(function (r) {
     if (!r.sum_fact && !r.qty_fact && !r.profit_fact) return; // лише фактичні продажі
     acc(totals, r);
-    var gn = pfGroupName_(r.group_path, gmap);
+    var gi = pfGroupInfo_(r.group_path, gmap), gn = gi.g;
     if (!groups[gn]) { groups[gn] = blank(gn); groups[gn].it = {}; }
-    acc(groups[gn], r); addItem(groups[gn].it, r);
+    acc(groups[gn], r); addItem(groups[gn].it, r); addSub(groups[gn], gi.sg, r);
     var ck = r.counterparty_code || r.counterparty;
     if (!cl[ck]) { cl[ck] = blank(r.counterparty); cl[ck].rg = r.region; cl[ck].g = {}; cl[ck].debt = 0; }
     acc(cl[ck], r);
     var cg = cl[ck].g;
     if (!cg[gn]) { cg[gn] = blank(gn); cg[gn].it = {}; }
-    acc(cg[gn], r); addItem(cg[gn].it, r);
+    acc(cg[gn], r); addItem(cg[gn].it, r); addSub(cg[gn], gi.sg, r);
   });
   (clientRows || []).forEach(function (r) {
     var ck = r.counterparty_code || r.counterparty;
     if (cl[ck]) cl[ck].debt += r.debt;
   });
-  var gOut = Object.keys(groups).map(function (k) { var o = fin(groups[k]); o.it = itemsOut(o.it); return o; })
+  var gOut = Object.keys(groups).map(function (k) { return groupOut(groups[k]); })
     .filter(function (o) { return o.f; }).sort(byF);
   var cOut = Object.keys(cl).map(function (k) {
     var o = fin(cl[k]); o.key = k; o.debt = Math.round(o.debt);
-    o.g = Object.keys(o.g).map(function (gk) { var x = fin(o.g[gk]); x.it = itemsOut(x.it); return x; }).sort(byF);
+    o.g = Object.keys(o.g).map(function (gk) { return groupOut(o.g[gk]); }).sort(byF);
     return o;
   }).filter(function (o) { return o.f; }).sort(byF);
   return { totals: fin(totals), groups: gOut, clients: cOut };

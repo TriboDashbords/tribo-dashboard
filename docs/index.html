@@ -215,6 +215,8 @@
   .lg i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .lg b { color: var(--text); font-weight: 600; }
   .cg-row { padding: 8px 2px; font-size: 14px; }
+  .sg { padding-left: 12px; border-left: 2px solid var(--line, rgba(0,0,0,.08)); margin-left: 4px; }
+  .sg-row { padding: 7px 2px; font-size: 13.5px; }
   .it .r1 { display: flex; justify-content: space-between; gap: 10px; }
   .it .r1 b { white-space: nowrap; font-weight: 650; }
   .mx { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
@@ -223,6 +225,7 @@
   .mx em { font-style: normal; }
   .ver { text-align: center; font-size: 11px; color: var(--muted); margin-top: 18px; }
   @media (max-width: 380px) { .mx { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 480px) { .sg .mx { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
@@ -233,7 +236,7 @@
   </header>
   <nav class="tabs" id="tabs"></nav>
   <div id="app"><div class="loading">Завантаження даних…</div></div>
-  <div class="ver">версія 2026-12-02 16:01 UTC</div>
+  <div class="ver">версія 2026-12-02 16:05 UTC</div>
 </div>
 
 <script>
@@ -613,7 +616,7 @@
   }
 
   /* ===================== Маржа (звіт план-факт, лише факт) ===================== */
-  var PF = { month: null, cache: {}, gopen: {}, copen: {}, cgopen: {}, q: '', showAll: false, chart: null, otherOpen: false };
+  var PF = { month: null, cache: {}, gopen: {}, copen: {}, cgopen: {}, sgopen: {}, q: '', showAll: false, chart: null, otherOpen: false };
   function isYear(k) { return String(k).length === 4; }
   function monthLabel(ym) { return isYear(ym) ? 'Рік ' + ym : MONTHS[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
   function rent(o) { return o.c ? o.pr / o.c * 100 : null; }
@@ -651,7 +654,7 @@
   function bindPFChips() {
     var chips = document.getElementById('pfchips');
     Array.prototype.forEach.call(chips.querySelectorAll('.chip'), function (b) {
-      b.onclick = function () { var m = b.getAttribute('data-m'); if (m !== PF.month) { PF.month = m; PF.gopen = {}; PF.copen = {}; PF.cgopen = {}; render(); } };
+      b.onclick = function () { var m = b.getAttribute('data-m'); if (m !== PF.month) { PF.month = m; PF.gopen = {}; PF.copen = {}; PF.cgopen = {}; PF.sgopen = {}; render(); } };
     });
     var sel = chips.querySelector('[aria-pressed="true"]');
     if (sel) chips.scrollLeft = Math.max(0, sel.offsetLeft - chips.clientWidth / 2 + sel.clientWidth / 2);
@@ -675,6 +678,19 @@
     return h + '</div>';
   }
   // 1) Кругова діаграма груп + рейтинг груп із продуктами
+  // Об'єднані групи (Армастар, Дафмі): група → підгрупи → продукти; інші групи — одразу продукти
+  function subOrItems(g, key) {
+    if (!g.sg || !g.sg.length) return itemRows(g.it);
+    var h = '';
+    g.sg.forEach(function (x) {
+      var k = key + '|' + x.n, o = !!PF.sgopen[k];
+      h += '<div class="sg"><button class="row sg-row" data-sg="' + esc(k) + '"><span class="nm">' + esc(x.n.replace(/^\([\d.]+\)\s*-?\s*/, '')) +
+        '<span class="sub">' + x.it.length + ' прод.</span></span><span class="vals num"><b>' + tys(x.f) + '</b><span class="' + (x.pr < 0 ? 'neg' : '') + '">' + rentTxt(x) + '</span></span><span class="caret">' + (o ? '▾' : '▸') + '</span></button>';
+      if (o) h += itemRows(x.it);
+      h += '</div>';
+    });
+    return h;
+  }
   function pfGroupsHtml(d) {
     var t = d.totals.f;
     var h = '<h2>Групи продуктів</h2><div class="pfpie"><canvas id="pfPie" role="img" aria-label="Кругова діаграма продажів за групами"></canvas>' +
@@ -686,9 +702,9 @@
     d.groups.forEach(function (g, i) {
       var open = !!PF.gopen[g.n];
       h += '<div class="cl' + (open ? ' open' : '') + '"><button class="row" data-g="' + esc(g.n) + '">' +
-        '<span class="sw" style="background:' + pfColor(d, g.n) + '"></span><span class="nm">' + esc(g.n) + '<span class="sub">' + pct(g.f, t) + ' · ' + g.it.length + ' прод.</span></span>' +
+        '<span class="sw" style="background:' + pfColor(d, g.n) + '"></span><span class="nm">' + esc(g.n) + '<span class="sub">' + pct(g.f, t) + ' · ' + (g.sg && g.sg.length ? g.sg.length + ' підгруп · ' : '') + g.it.length + ' прод.</span></span>' +
         '<span class="vals num"><b>' + tys(g.f) + '</b><span class="' + (g.pr < 0 ? 'neg' : '') + '">' + rentTxt(g) + '</span></span><span class="caret">' + (open ? '▾' : '▸') + '</span></button>';
-      if (open) h += itemRows(g.it);
+      if (open) h += subOrItems(g, 'G|' + g.n);
       h += '</div>';
     });
     return h + '<div class="muted small">Рентабельність = маржинальний прибуток / собівартість</div>';
@@ -760,7 +776,7 @@
           var gk = c.key + '|' + g.n, go = PF.cgopen[gk] !== false; // групи клієнта розгорнуті за замовчуванням
           h += '<div class="cg"><button class="row cg-row" data-cg="' + esc(gk) + '"><span class="sw" style="background:' + pfColor(d, g.n) + '"></span>' +
             '<span class="nm">' + esc(g.n) + '</span><span class="vals num"><b>' + tys(g.f) + '</b><span class="' + (g.pr < 0 ? 'neg' : '') + '">' + rentTxt(g) + '</span></span><span class="caret">' + (go ? '▾' : '▸') + '</span></button>';
-          if (go) h += itemRows(g.it);
+          if (go) h += subOrItems(g, 'C|' + gk);
           h += '</div>';
         });
       }
@@ -773,6 +789,8 @@
   function bindPF(d) {
     var gbox = document.getElementById('pfgroups');
     gbox.onclick = function (e) {
+      var sgb = e.target.closest('[data-sg]');
+      if (sgb) { var sk = sgb.getAttribute('data-sg'); PF.sgopen[sk] = !PF.sgopen[sk]; gbox.innerHTML = pfGroupsHtml(d); drawPFPie(d); return; }
       var lg = e.target.closest('[data-lg]');
       if (lg) { // клік у легенді: відкрити групу і прокрутити до неї («Інше» — до списку)
         var ln = lg.getAttribute('data-lg');
@@ -794,6 +812,8 @@
       var all = document.getElementById('pfall'); if (all) all.onclick = function () { PF.showAll = true; rer(); };
     }
     box.onclick = function (e) {
+      var sgc = e.target.closest('[data-sg]');
+      if (sgc) { var sk2 = sgc.getAttribute('data-sg'); PF.sgopen[sk2] = !PF.sgopen[sk2]; rer(); return; }
       var cg = e.target.closest('[data-cg]');
       if (cg) { var gk = cg.getAttribute('data-cg'); PF.cgopen[gk] = PF.cgopen[gk] === false; rer(); return; }
       var b = e.target.closest('[data-c]'); if (!b) return;

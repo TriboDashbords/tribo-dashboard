@@ -202,9 +202,21 @@ console.log('6d. Пошта: листи від невідомих відправ
 }
 
 console.log('7. Сторінка');
-const page = T.TRIBO_API.doGet({ parameter: {} });
+ok(/tribodashbords\.github\.io/.test(T.TRIBO_API.doGet({ parameter: {} }).html), 'стара адреса веде на GitHub Pages');
+const page = T.TRIBO_API.doGet({ parameter: { app: '1' } });
 ok(/Вхід у дашборд/.test(page.html) && /Пароль/.test(page.html) && /google\.script\.run/.test(page.html), 'doGet віддає сторінку зі входом');
 ok(/"ok":true/.test(T.TRIBO_API.doGet({ parameter: { health: '1' } }).text), '?health=1 відповідає');
+{
+  const post = b => JSON.parse(T.TRIBO_API.doPost({ postData: { contents: JSON.stringify(b) } }).text);
+  const lg = post({ api: 'login', args: ['owner@example.com', 'TestPass1'] });
+  ok(lg.ok && lg.result.token, 'вхід через POST (сторінка на GitHub Pages)');
+  const ip = post({ api: 'initPF', args: [lg.result.token] });
+  ok(ip.ok && Array.isArray(ip.result.planfactMonths), 'дані через POST');
+  const bad = post({ api: 'initPF', args: ['wrong'] });
+  ok(!bad.ok && /AUTH_REQUIRED/.test(bad.error), 'без входу — AUTH_REQUIRED');
+  const d = fs.readFileSync(path.join(ROOT, 'docs/index.html'), 'utf8');
+  ok(/TRIBO_API_URL = "https:\/\/script\.google\.com/.test(d) && /Вхід у дашборд/.test(d), 'docs/index.html — повна сторінка з адресою API');
+}
 
 console.log('8. Розбір Excel 1С (синтетичний файл, якщо є tests/fixtures)');
 const fx = path.join(__dirname, 'fixtures', 'report_1c');

@@ -414,6 +414,9 @@ function doPost(e) {
     return json_({ ok: false, error: 'Некоректний JSON: ' + err });
   }
 
+  // запити сторінки дашборду, розміщеної на GitHub Pages: {api: 'назва', args: [...]}
+  if (payload && payload.api) return json_(webApi_(payload.api, payload.args));
+
   var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
   if (!token || payload.token !== token) {
     log_(getSpreadsheet_(), { source: 'http', dataset: payload.dataset, status: 'DENIED',
@@ -2085,11 +2088,21 @@ function cleanupSessions_(props) {
  * `triboLoad(path)` — функція завантажувача, що читає файл із GitHub (з кешем).
  */
 
+// Основна адреса дашборду (GitHub Pages): там сторінка має постійну адресу, тож вхід зберігається.
+var APP_URL = 'https://tribodashbords.github.io/tribo-dashboard/';
+
 function doGet(e) {
   if (e && e.parameter && e.parameter.health) return json_({ ok: true, service: 'tribo', time: nowIso_() });
   try { ensureUsersSheet_(); } catch (err) { console.error('ensureUsersSheet_: ' + err); }
+  if (!(e && e.parameter && e.parameter.app)) {
+    // стара адреса: відправляємо на постійну
+    return HtmlService.createHtmlOutput('<meta charset="utf-8"><div style="font:16px system-ui;padding:24px">Дашборд ТРІБО переїхав на постійну адресу.<br><br>' +
+      '<a href="' + APP_URL + '" target="_top" style="display:inline-block;background:#000;color:#fff;padding:12px 20px;border-radius:24px;text-decoration:none">Відкрити дашборд</a>' +
+      '<p style="color:#666">Збережіть нову адресу в закладках: ' + APP_URL + '</p></div><script>try{window.top.location.href=' + JSON.stringify(APP_URL) + '}catch(e){}</script>')
+      .setTitle('ТРІБО').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
   return HtmlService.createHtmlOutput(triboLoad('dist/index.html'))
-    .setTitle('ТРІБО · Продажі')
+    .setTitle('ТРІБО · Собівартість')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
@@ -2118,6 +2131,12 @@ function api(name, args) {
     return PRIVATE_API[name].apply(null, args.slice(1));
   }
   throw new Error('Невідома дія: ' + name);
+}
+
+/** Виклик api() через HTTP POST (сторінка на GitHub Pages). Помилка → {ok:false, error}. */
+function webApi_(name, args) {
+  try { return { ok: true, result: api(String(name), Array.isArray(args) ? args : []) }; }
+  catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 }
 
 /**

@@ -9,3 +9,10 @@ fs.writeFileSync('dist/server.js', out);
 const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 fs.writeFileSync('dist/index.html', fs.readFileSync('src/web/index.html', 'utf8').replace(/__BUILD__/g, stamp + ' UTC'));
 console.log('dist/server.js', out.length, 'bytes; dist/index.html', fs.statSync('dist/index.html').size, 'bytes');
+
+// GitHub Pages (docs/index.html): та сама сторінка, але запити йдуть через fetch на адресу Apps Script
+const EXEC = 'https://script.google.com/macros/s/AKfycbxCMG-OrAaM8EQRqtNgJ3dJDE2HBfM9nbkHE2Ceit8akYdxnjEL6AM8seyvfYnbOlDD/exec';
+fs.mkdirSync('docs', { recursive: true });
+fs.writeFileSync('docs/index.html', fs.readFileSync('dist/index.html', 'utf8')
+  .replace('<head>', '<head>\n<script>window.TRIBO_API_URL = ' + JSON.stringify(EXEC) + ';</script>\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'));
+console.log('docs/index.html', fs.statSync('docs/index.html').size, 'bytes');

@@ -231,7 +231,7 @@
   </header>
   <nav class="tabs" id="tabs"></nav>
   <div id="app"><div class="loading">Завантаження даних…</div></div>
-  <div class="ver">версія 2026-12-02 14:27 UTC</div>
+  <div class="ver">версія 2026-12-02 15:12 UTC</div>
 </div>
 
 <script>
@@ -252,6 +252,15 @@
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function rpc(name, args) {
+    // сторінка на GitHub Pages: запит до Apps Script через fetch (text/plain — без CORS-preflight)
+    if (window.TRIBO_API_URL) {
+      return fetch(window.TRIBO_API_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: name, args: args }) })
+        .then(function (r) { if (!r.ok) throw new Error('Сервер недоступний (' + r.status + '). Спробуйте ще раз.'); return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.error || 'Помилка'); return j.result; }, function (e) {
+          if (e && /Failed to fetch|NetworkError|Load failed/i.test(String(e.message))) throw new Error('Немає зв\'язку з сервером. Перевірте інтернет і оновіть сторінку. Резервна адреса: ' + window.TRIBO_API_URL + '?app=1');
+          throw e;
+        });
+    }
     return new Promise(function (res, rej) {
       if (window.google && google.script && google.script.run) {
         google.script.run.withSuccessHandler(res).withFailureHandler(rej).api(name, args);

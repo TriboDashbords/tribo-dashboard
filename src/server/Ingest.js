@@ -19,6 +19,9 @@ function doPost(e) {
     return json_({ ok: false, error: 'Некоректний JSON: ' + err });
   }
 
+  // запити сторінки дашборду, розміщеної на GitHub Pages: {api: 'назва', args: [...]}
+  if (payload && payload.api) return json_(webApi_(payload.api, payload.args));
+
   var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
   if (!token || payload.token !== token) {
     log_(getSpreadsheet_(), { source: 'http', dataset: payload.dataset, status: 'DENIED',

@@ -32,3 +32,9 @@
 - `safeDeleteRows_` замість `deleteRows`, коли можна видалити всі рядки даних; перед записом за межі аркуша — `insertRowsAfter`.
 - Інтерфейс — українською, mobile-first. Суми в тис. грн, 1 знак, роздільник тисяч.
 - Специфікація v1 і ТЗ для 1С — у документах користувача (claude.ai); формат JSON — розділ 4/5.1 (див. `src/server/Config.js`).
+
+## Сторінка на GitHub Pages (з 02.12.2026)
+- Основна адреса дашборду — https://tribodashbords.github.io/tribo-dashboard/ (`docs/index.html`, збирається `node build.js` з тієї ж `src/web/index.html`).
+- Там сторінка звертається до Apps Script через `fetch` POST `{api, args}` (text/plain) на адресу /exec; `doPost` передає такі запити в `webApi_` → `api()`.
+- Причина: у пісочниці Apps Script (googleusercontent) localStorage на телефонах губився, і вхід «злітав». На github.io адреса постійна — токен зберігається 90 днів.
+- Стара адреса /exec без параметрів показує посилання на нову; `/exec?app=1` — резервна стара сторінка (google.script.run).

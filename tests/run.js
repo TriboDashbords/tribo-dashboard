@@ -73,7 +73,7 @@ const G = {
 const triboLoad = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const src = triboLoad('dist/server.js');
 const names = Object.keys(G);
-const T = new Function(...names, 'triboLoad', src + '\n;return {TRIBO_API, generateTestPayloads_, ingestPayload_, validatePayload_, readXlsxTable_, parse1cSalesTable_, findKeyCaseInsensitive_, syncGroups_, getOrCreateSheet_, safeDeleteRows_, parsePlanFactTable_, processGmail_, cleanupFolder_};')(...names.map(n => G[n]), triboLoad);
+const T = new Function(...names, 'triboLoad', src + '\n;return {TRIBO_API, generateTestPayloads_, ingestPayload_, validatePayload_, readXlsxTable_, parse1cSalesTable_, findKeyCaseInsensitive_, syncGroups_, getOrCreateSheet_, safeDeleteRows_, parsePlanFactTable_, processGmail_, cleanupFolder_, buildPlanFact_};')(...names.map(n => G[n]), triboLoad);
 
 console.log('1. Завантаження коду');
 ['doGet', 'doPost', 'api', 'processInbox', 'setup', 'onOpen', 'showToken', 'run'].forEach(f => ok(typeof T.TRIBO_API[f] === 'function', 'TRIBO_API.' + f));
@@ -229,6 +229,12 @@ if (fs.existsSync(fx)) {
   res.payloads.forEach(p => { const v = T.validatePayload_(p); ok(v.errors.length === 0, 'контрольна сума ' + p.period_from); });
 } else console.log('  (пропущено)');
 
+console.log('8b. Об\'єднання груп Армастар');
+{
+  const mk = (gp, n, f) => ({ month: '2026-10-01', region: 'R', counterparty: 'K', group_path: gp, item_code: n, item: n, qty_fact: 1, sum_fact: f, cost_fact: f / 2, profit_fact: f / 2 });
+  const v = T.buildPlanFact_([mk('Продукція > Продукція Армастар > (6.0) -Профіль (різний)', 'P1', 100), mk('Продукція > Продукція Армастар > (2.0) - Труба прямокутна', 'P2', 300), mk('Продукція > Збірні конструкції Армастар', 'P3', 10)], [], {}, {});
+  ok(v.groups.length === 1 && v.groups[0].n === 'Армастар (профіль склопластиковий)' && v.groups[0].it.length === 3 && v.groups[0].f === 410, 'усі товари Армастар — одна група');
+}
 console.log('9. Прибирання старих файлів Inbox');
 {
   const now = Date.now(), del = [];

@@ -116,6 +116,10 @@ var GROUP_RULE = {
     '(2.1.1) Колодки гальмові МШС': 'МПС',
     '(2.1.1) Колодки тормозные МШС': 'МПС'
   },
+  // Об'єднання: усі товари, в шляху груп яких є збіг, показуються однією групою (сильніше за _groups)
+  MERGE_GROUPS: [
+    { test: /армастар/i, name: 'Армастар (профіль склопластиковий)' }
+  ],
   PATH_SEPARATOR: ' > '
 };
 
@@ -1763,6 +1767,8 @@ function apiPlanFact(month) {
 
 /** Назва продуктової групи для шляху груп. */
 function pfGroupName_(path, gmap) {
+  var mg = GROUP_RULE.MERGE_GROUPS || [];
+  for (var i = 0; i < mg.length; i++) if (mg[i].test.test(path || '')) return mg[i].name;
   if (gmap[path]) return gmap[path];
   if (!path) return '(без групи)';
   var res = resolveProductGroup_(path);

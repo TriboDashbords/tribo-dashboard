@@ -215,6 +215,7 @@
   .cg-row { padding: 8px 2px; font-size: 14px; }
   .sg { padding-left: 12px; border-left: 2px solid var(--line, rgba(0,0,0,.08)); margin-left: 4px; }
   .sg-row { padding: 7px 2px; font-size: 13.5px; }
+  .sub .qty { font-weight: 600; color: var(--text-2, inherit); }
   .it .r1 { display: flex; justify-content: space-between; gap: 10px; }
   .it .r1 b { white-space: nowrap; font-weight: 650; }
   .mx { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
@@ -234,7 +235,7 @@
   </header>
   <nav class="tabs" id="tabs"></nav>
   <div id="app"><div class="loading">Завантаження даних…</div></div>
-  <div class="ver">версія 2026-12-02 16:05 UTC</div>
+  <div class="ver">версія 2026-12-02 16:11 UTC</div>
 </div>
 
 <script>
@@ -677,13 +678,19 @@
   }
   // 1) Кругова діаграма груп + рейтинг груп із продуктами
   // Об'єднані групи (Армастар, Дафмі): група → підгрупи → продукти; інші групи — одразу продукти
+  // кількість групи: «12 450 шт», якщо є інші одиниці — через « · » (шт першими)
+  function quTxt(g) {
+    var qu = g.qu || {}, ks = Object.keys(qu).sort(function (a, b) { return (b === 'шт') - (a === 'шт') || qu[b] - qu[a]; });
+    return ks.map(function (u) { return fmtQ.format(Math.round(qu[u])) + ' ' + u; }).join(' · ');
+  }
+  function qPrefix(g) { var t = quTxt(g); return t ? '<b class="qty">' + esc(t) + '</b> · ' : ''; }
   function subOrItems(g, key) {
     if (!g.sg || !g.sg.length) return itemRows(g.it);
     var h = '';
     g.sg.forEach(function (x) {
       var k = key + '|' + x.n, o = !!PF.sgopen[k];
       h += '<div class="sg"><button class="row sg-row" data-sg="' + esc(k) + '"><span class="nm">' + esc(x.n.replace(/^\([\d.]+\)\s*-?\s*/, '')) +
-        '<span class="sub">' + x.it.length + ' прод.</span></span><span class="vals num"><b>' + tys(x.f) + '</b><span class="' + (x.pr < 0 ? 'neg' : '') + '">' + rentTxt(x) + '</span></span><span class="caret">' + (o ? '▾' : '▸') + '</span></button>';
+        '<span class="sub">' + qPrefix(x) + x.it.length + ' прод.</span></span><span class="vals num"><b>' + tys(x.f) + '</b><span class="' + (x.pr < 0 ? 'neg' : '') + '">' + rentTxt(x) + '</span></span><span class="caret">' + (o ? '▾' : '▸') + '</span></button>';
       if (o) h += itemRows(x.it);
       h += '</div>';
     });
@@ -700,7 +707,7 @@
     d.groups.forEach(function (g, i) {
       var open = !!PF.gopen[g.n];
       h += '<div class="cl' + (open ? ' open' : '') + '"><button class="row" data-g="' + esc(g.n) + '">' +
-        '<span class="sw" style="background:' + pfColor(d, g.n) + '"></span><span class="nm">' + esc(g.n) + '<span class="sub">' + pct(g.f, t) + ' · ' + (g.sg && g.sg.length ? g.sg.length + ' підгруп · ' : '') + g.it.length + ' прод.</span></span>' +
+        '<span class="sw" style="background:' + pfColor(d, g.n) + '"></span><span class="nm">' + esc(g.n) + '<span class="sub">' + qPrefix(g) + pct(g.f, t) + ' · ' + (g.sg && g.sg.length ? g.sg.length + ' підгруп · ' : '') + g.it.length + ' прод.</span></span>' +
         '<span class="vals num"><b>' + tys(g.f) + '</b><span class="' + (g.pr < 0 ? 'neg' : '') + '">' + rentTxt(g) + '</span></span><span class="caret">' + (open ? '▾' : '▸') + '</span></button>';
       if (open) h += subOrItems(g, 'G|' + g.n);
       h += '</div>';
@@ -773,7 +780,7 @@
         c.g.forEach(function (g) {
           var gk = c.key + '|' + g.n, go = PF.cgopen[gk] !== false; // групи клієнта розгорнуті за замовчуванням
           h += '<div class="cg"><button class="row cg-row" data-cg="' + esc(gk) + '"><span class="sw" style="background:' + pfColor(d, g.n) + '"></span>' +
-            '<span class="nm">' + esc(g.n) + '</span><span class="vals num"><b>' + tys(g.f) + '</b><span class="' + (g.pr < 0 ? 'neg' : '') + '">' + rentTxt(g) + '</span></span><span class="caret">' + (go ? '▾' : '▸') + '</span></button>';
+            '<span class="nm">' + esc(g.n) + (quTxt(g) ? '<span class="sub"><b class="qty">' + esc(quTxt(g)) + '</b></span>' : '') + '</span><span class="vals num"><b>' + tys(g.f) + '</b><span class="' + (g.pr < 0 ? 'neg' : '') + '">' + rentTxt(g) + '</span></span><span class="caret">' + (go ? '▾' : '▸') + '</span></button>';
           if (go) h += subOrItems(g, 'C|' + gk);
           h += '</div>';
         });

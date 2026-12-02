@@ -1809,7 +1809,11 @@ function buildPlanFact_(items, clientRows, gmap, units) {
   function itemsOut(map) {
     return Object.keys(map).map(function (k) {
       var o = fin(map[k]);
-      if (/^тис\.?\s*шт/i.test(o.u)) { o.q = o.q * 1000; o.u = 'шт'; } // показуємо в штуках
+      // у звіті план-факт кількість — в одиницях 1С (переважно «тис.шт»); показуємо в штуках.
+      // Невідома одиниця (товару немає у звіті «Продажі») — теж тис.шт.
+      if (!o.u) o.u = 'тис.шт';
+      var tm = /^тис\.?\s*(.*)$/i.exec(o.u);
+      if (tm) { o.q = o.q * 1000; o.u = tm[1] || 'шт'; }
       o.q = Math.round(o.q * 1000) / 1000; return o;
     })
       .filter(function (o) { return o.f || o.q; }).sort(byF);
@@ -1821,9 +1825,14 @@ function buildPlanFact_(items, clientRows, gmap, units) {
     if (!g.sg[sg]) { g.sg[sg] = blank(sg); g.sg[sg].it = {}; }
     acc(g.sg[sg], r); addItem(g.sg[sg].it, r);
   }
+  function qtyByUnit(items) { // {одиниця: кількість}
+    var m = {};
+    items.forEach(function (x) { if (x.q) m[x.u] = Math.round(((m[x.u] || 0) + x.q) * 1000) / 1000; });
+    return m;
+  }
   function groupOut(o) {
-    fin(o); o.it = itemsOut(o.it);
-    if (o.sg) o.sg = Object.keys(o.sg).map(function (k) { var x = fin(o.sg[k]); x.it = itemsOut(x.it); return x; })
+    fin(o); o.it = itemsOut(o.it); o.qu = qtyByUnit(o.it);
+    if (o.sg) o.sg = Object.keys(o.sg).map(function (k) { var x = fin(o.sg[k]); x.it = itemsOut(x.it); x.qu = qtyByUnit(x.it); return x; })
       .filter(function (x) { return x.f || x.it.length; }).sort(byF);
     return o;
   }

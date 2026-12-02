@@ -4,7 +4,7 @@
 <base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ТРІБО · Продажі</title>
+<title>ТРІБО · Собівартість</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root {
@@ -226,7 +226,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="brand">ТРІБО · Продажі</div>
+    <div class="brand">ТРІБО · Собівартість</div>
     <div class="upd" id="upd">Завантаження…</div>
   </header>
   <nav class="tabs" id="tabs"></nav>
@@ -260,7 +260,7 @@
       }
     });
   }
-  var PRIV = { apiInit: 'init', apiPeriod: 'period', apiClientItems: 'clientItems', apiPlanFact: 'planfact' };
+  var PRIV = { apiInitPF: 'initPF', apiInit: 'init', apiPeriod: 'period', apiClientItems: 'clientItems', apiPlanFact: 'planfact' };
   function call(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     return rpc(PRIV[fn], [getToken()].concat(args)).catch(function (e) {
@@ -269,14 +269,14 @@
     });
   }
 
-  var S = { tab: lsGet('tribo_tab') || 'sales', init: null, period: null, cache: {}, data: null, otherOpen: false, showAll: false, q: '', open: {}, full: {}, items: {}, charts: [] };
+  var S = { tab: 'pf', init: null, period: null, cache: {}, data: null, otherOpen: false, showAll: false, q: '', open: {}, full: {}, items: {}, charts: [] };
   var app = document.getElementById('app');
 
   function start() {
     app.innerHTML = '<div class="loading">Завантаження даних…</div>';
     S.cache = {}; S.items = {}; S.open = {}; S.full = {};
-    call('apiInit').then(function (init) {
-      S.init = init; S.period = init.currentMonth; S.cache[init.currentMonth] = init.period; S.cache[0] = init.yearPeriod; S.data = init.period;
+    call('apiInitPF').then(function (init) {
+      S.init = init; PF.cache = {};
       renderUpdated(); render();
     }).catch(showError);
   }
@@ -352,7 +352,7 @@
   }
 
   function renderUpdated() {
-    var el = document.getElementById('upd'), u = S.tab === 'pf' ? (S.init.updatedPF || S.init.updated) : S.init.updated;
+    var el = document.getElementById('upd'), u = S.init.updated;
     if (!el) return;
     if (!u) { el.innerHTML = '<span class="muted">Даних ще немає</span> · <button class="lnk" id="logout">Вийти</button>'; document.getElementById('logout').onclick = logout; return; }
     var d = new Date(u);
@@ -375,7 +375,9 @@
 
   function render() {
     renderTabs();
-    if (S.tab === 'pf' && S.init.planfactMonths && S.init.planfactMonths.length) return renderPF();
+    if (S.init.planfactMonths && S.init.planfactMonths.length) return renderPF();
+    app.innerHTML = '<section class="card"><b>Даних ще немає.</b><p class="muted">Звіт собівартості з 1С з\'явиться тут після першого завантаження в папку Inbox.</p></section>';
+    return;
     var I = S.init, d = S.data;
     var h = '';
     // 9.1 Верх
@@ -591,8 +593,7 @@
   /* ===================== Вкладки ===================== */
   function renderTabs() {
     var el = document.getElementById('tabs');
-    var hasPF = S.init && S.init.planfactMonths && S.init.planfactMonths.length;
-    if (!hasPF) { el.innerHTML = ''; return; }
+    el.innerHTML = ''; return; // вкладка «Продажі» прибрана — лишилась тільки «Собівартість»
     el.innerHTML = '<button class="tab" data-t="sales" aria-pressed="' + (S.tab !== 'pf') + '">Продажі</button>' +
       '<button class="tab" data-t="pf" aria-pressed="' + (S.tab === 'pf') + '">Собівартість</button>';
     Array.prototype.forEach.call(el.querySelectorAll('.tab'), function (b) {
@@ -602,7 +603,8 @@
 
   /* ===================== Маржа (звіт план-факт, лише факт) ===================== */
   var PF = { month: null, cache: {}, gopen: {}, copen: {}, cgopen: {}, q: '', showAll: false, chart: null, otherOpen: false };
-  function monthLabel(ym) { return MONTHS[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
+  function isYear(k) { return String(k).length === 4; }
+  function monthLabel(ym) { return isYear(ym) ? 'Рік ' + ym : MONTHS[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
   function rent(o) { return o.c ? o.pr / o.c * 100 : null; }
   function rentTxt(o) { var r = rent(o); return r === null ? '—' : fmt1.format(r) + ' %'; }
   function qtyTxt(it) { return it.q ? fmtQ.format(it.q) + (it.u ? ' ' + it.u : '') : '—'; }
@@ -615,7 +617,8 @@
     var d = PF.cache[PF.month];
     var h = '<section class="card hero grad">';
     h += '<div class="chips" id="pfchips" role="group" aria-label="Місяць">';
-    months.slice().reverse().forEach(function (m) { h += '<button class="chip" data-m="' + m + '" aria-pressed="' + (m === PF.month) + '">' + esc(monthLabel(m)) + '</button>'; });
+    // місяці від старого до нового, далі кнопки «Рік»
+    months.filter(function (m) { return !isYear(m); }).reverse().concat(months.filter(isYear).reverse()).forEach(function (m) { h += '<button class="chip" data-m="' + m + '" aria-pressed="' + (m === PF.month) + '">' + esc(monthLabel(m)) + '</button>'; });
     h += '</div>';
     if (!d) {
       app.innerHTML = h + '<div class="loading">Завантаження…</div></section>'; bindPFChips();
@@ -623,10 +626,10 @@
       return;
     }
     var t = d.totals;
-    h += '<div class="label">Сума продажів, без ПДВ</div><div class="big num">' + tys(t.f) + '</div><div class="unit">тис. грн</div>';
+    h += '<div class="label">' + (isYear(PF.month) ? 'Сума продажів за ' + esc(PF.month) + ' рік' : 'Сума продажів за ' + esc(monthLabel(PF.month).toLowerCase())) + ', без ПДВ</div><div class="big num">' + tys(t.f) + '</div><div class="unit">тис. грн</div>';
     h += '<div class="kpis2"><div><div class="l">Маржинальний прибуток</div><div class="v num">' + tys(t.pr) + ' <small>тис. грн</small></div></div>' +
       '<div><div class="l">Рентабельність</div><div class="v num">' + rentTxt(t) + '</div></div></div>';
-    h += '<div class="meta">' + (d.loaded ? 'Звіт сформовано ' + esc(dt(d.loaded)) : '') +
+    h += '<div class="meta">' + (d.loaded ? 'Останнє завантаження звіту: ' + esc(dt(d.loaded)) : '') +
       (d.control !== null && d.control !== undefined ? (Math.abs(d.control - t.f) > 2 ? ' · <span class="neg">⚠ не сходиться з «Общий итог» 1С (' + tys(d.control) + ')</span>' : ' · ✓ сходиться з 1С') : '') + '</div>';
     h += '</section>';
     h += '<div class="two"><section class="card" id="pfgroups">' + pfGroupsHtml(d) + '</section>';

@@ -12,6 +12,7 @@ var DCONFIG = {
   CONTROL_SHEET: '_control',
   DATASETS_SHEET: '_datasets',
   STALE_HOURS: 2,           // попередження, якщо дані старші
+  STALE_PF_HOURS: 24,       // те саме для звіту собівартості (у вихідні 1С може не вивантажувати)
   OTHER_THRESHOLD: 0.05,    // групи з часткою < 5% → "Інше"
   CACHE_SECONDS: 21600,     // 6 год (максимум CacheService); кеш скидається при новому оновленні даних
   TIMEZONE: 'Europe/Kiev'
@@ -34,6 +35,12 @@ function apiInit() {
     yearPeriod: getPeriodCached_(year, 0, y),
     planfactMonths: apiPlanFactMonths()
   };
+}
+
+/** Легкий старт для вкладки «Собівартість» (без розрахунку продажів). */
+function apiInitPF() {
+  var a = datasetUpdated_('planfact'), b = datasetUpdated_('planfact_year');
+  return { updated: a > b ? a : b, staleHours: DCONFIG.STALE_PF_HOURS, planfactMonths: apiPlanFactMonths() };
 }
 
 /** Дані періоду: period = 1..12 (місяць) або 0 (весь рік). */

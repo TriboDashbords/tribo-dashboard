@@ -179,6 +179,16 @@ console.log('6c. План-факт (вигадані дані)');
   const c1 = v.clients.find(c => c.n === 'Клієнт 2'), c0 = v.clients.find(c => c.n === 'Клієнт 1');
   ok(c1 && c1.debt === -50 && c1.g[0].it[0].pr === 800 && c0.debt === 100, 'клієнт: борг, групи і продукти');
   ok(v.clients[0].f >= v.clients[1].f, 'клієнти від більшого до меншого');
+  // річний звіт (01.01–31.12) → окремі річні аркуші, місячні дані не чіпає
+  const ty = tbl.map(x => x); ty[0] = row(0, [null, 'Параметры :', 'Период с:', '01.01.2026']); ty[1] = row(0, [null, null, 'по:', '31.12.2026']);
+  const ry = T.parsePlanFactTable_(ty, { organization: 'ORG' });
+  ok(ry.yearly && ry.payloads[0].dataset === 'planfact_year' && ry.payloads[1].dataset === 'planfact_year_clients' && ry.warnings.length === 0, 'річний звіт розпізнано');
+  ry.payloads.forEach(p => { const x = T.ingestPayload_(p, 'test'); ok(x.ok, 'запис ' + p.dataset + (x.ok ? '' : ': ' + x.error)); });
+  const ipf = api('initPF', [s2.token]);
+  ok(JSON.stringify(ipf.planfactMonths) === '["2026-10","2026"]' && !!ipf.updated, 'initPF: місяці + рік, час оновлення');
+  const vy = api('planfact', [s2.token, '2026']);
+  ok(vy.totals.f === 3300 && vy.control === 3300 && vy.month === '2026' && !!vy.loaded, 'річні підсумки і дата завантаження');
+  ok(api('planfact', [s2.token, '2026-10']).totals.f === 3300, 'місячні дані не зачеплено');
   // повторне завантаження з іншим написанням організації не дублює рядки
   const p2 = JSON.parse(JSON.stringify(r.payloads[0])); p2.organization = '"ORG"'; p2.rows.forEach(x => x.organization = '"ORG"');
   ok(T.ingestPayload_(p2, 'test').ok && SS.getSheetByName('planfact').getLastRow() - 1 === 4, 'інше написання організації — заміна без дублів');

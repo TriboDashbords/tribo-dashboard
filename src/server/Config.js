@@ -84,11 +84,18 @@ var DATASETS = {
              payments: 'number', debt: 'number' },
     required: ['month', 'organization', 'counterparty'],
     periodField: 'month', orgField: 'organization', amountField: 'payments'
-  }
+  },
   // Приклад майбутнього набору:
   // plan: { sheet: 'plan', description: 'План продажів', columns: [...], types: {...},
   //         required: [...], periodField: 'month', orgField: 'organization', amountField: 'amount' }
 };
+
+// Річний звіт план-факт (період з 01.01 по 31.12): окремі аркуші з тими самими стовпцями,
+// щоб річні цифри не перетирали помісячні. month = 'YYYY-01-01'.
+DATASETS.planfact_year = merge_(DATASETS.planfact, { sheet: 'planfact_year',
+  description: 'План-факт продажів за рік (той самий звіт 1С, період з 01.01 по 31.12), грн без ПДВ' });
+DATASETS.planfact_year_clients = merge_(DATASETS.planfact_clients, { sheet: 'planfact_year_clients',
+  description: 'Оплати і борг по клієнтах за рік (річний звіт план-факт), грн' });
 
 /**
  * Правило визначення продуктової групи (розділ 9.3 ТЗ).

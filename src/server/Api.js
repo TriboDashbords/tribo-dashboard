@@ -25,6 +25,7 @@ var PUBLIC_API = {
 // Перший аргумент кожного виклику — токен сесії
 var PRIVATE_API = {
   init: function () { return apiInit(); },
+  initPF: function () { return apiInitPF(); },
   period: function (year, period) { return apiPeriod(year, period); },
   clientItems: function (year, period, clientKey) { return apiClientItems(year, period, clientKey); },
   planfactMonths: function () { return apiPlanFactMonths(); },

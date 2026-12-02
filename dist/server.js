@@ -86,11 +86,18 @@ var DATASETS = {
              payments: 'number', debt: 'number' },
     required: ['month', 'organization', 'counterparty'],
     periodField: 'month', orgField: 'organization', amountField: 'payments'
-  }
+  },
   // Приклад майбутнього набору:
   // plan: { sheet: 'plan', description: 'План продажів', columns: [...], types: {...},
   //         required: [...], periodField: 'month', orgField: 'organization', amountField: 'amount' }
 };
+
+// Річний звіт план-факт (період з 01.01 по 31.12): окремі аркуші з тими самими стовпцями,
+// щоб річні цифри не перетирали помісячні. month = 'YYYY-01-01'.
+DATASETS.planfact_year = merge_(DATASETS.planfact, { sheet: 'planfact_year',
+  description: 'План-факт продажів за рік (той самий звіт 1С, період з 01.01 по 31.12), грн без ПДВ' });
+DATASETS.planfact_year_clients = merge_(DATASETS.planfact_clients, { sheet: 'planfact_year_clients',
+  description: 'Оплати і борг по клієнтах за рік (річний звіт план-факт), грн' });
 
 /**
  * Правило визначення продуктової групи (розділ 9.3 ТЗ).
@@ -1322,6 +1329,7 @@ var DCONFIG = {
   CONTROL_SHEET: '_control',
   DATASETS_SHEET: '_datasets',
   STALE_HOURS: 2,           // попередження, якщо дані старші
+  STALE_PF_HOURS: 24,       // те саме для звіту собівартості (у вихідні 1С може не вивантажувати)
   OTHER_THRESHOLD: 0.05,    // групи з часткою < 5% → "Інше"
   CACHE_SECONDS: 21600,     // 6 год (максимум CacheService); кеш скидається при новому оновленні даних
   TIMEZONE: 'Europe/Kiev'
@@ -1344,6 +1352,12 @@ function apiInit() {
     yearPeriod: getPeriodCached_(year, 0, y),
     planfactMonths: apiPlanFactMonths()
   };
+}
+
+/** Легкий старт для вкладки «Собівартість» (без розрахунку продажів). */
+function apiInitPF() {
+  var a = datasetUpdated_('planfact'), b = datasetUpdated_('planfact_year');
+  return { updated: a > b ? a : b, staleHours: DCONFIG.STALE_PF_HOURS, planfactMonths: apiPlanFactMonths() };
 }
 
 /** Дані періоду: period = 1..12 (місяць) або 0 (весь рік). */
@@ -1601,7 +1615,9 @@ function parsePlanFactTable_(rows, opts) {
     }
   }
   if (!from || !to) errors.push('не знайдено період ("Период с … по …")');
-  if (from && to && from.slice(0, 7) !== to.slice(0, 7)) warnings.push('звіт охоплює кілька місяців (' + from + '…' + to + ') — записано як ' + from.slice(0, 7));
+  // звіт за кілька місяців (напр. 01.01–31.12) — це річний звіт: пишемо в окремі річні аркуші
+  var yearly = !!(from && to && from.slice(0, 7) !== to.slice(0, 7));
+  if (yearly && from.slice(0, 4) !== to.slice(0, 4)) warnings.push('звіт охоплює кілька років (' + from + '…' + to + ') — записано як ' + from.slice(0, 4) + ' рік');
 
   // стовпці
   var col = {}, hdr = rows[h].cells;
@@ -1661,11 +1677,14 @@ function parsePlanFactTable_(rows, opts) {
     if (Math.abs(sp - toNumber_(total[col.sum_plan])) > 1) warnings.push('план: сума рядків ' + r2pf_(sp) + ' ≠ "Общий итог" ' + toNumber_(total[col.sum_plan]));
   }
   var lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
-  var base = { organization: org, period_from: month, period_to: month.slice(0, 8) + ('0' + lastDay).slice(-2), mode: 'replace_period' };
-  var pf = merge_(base, { dataset: 'planfact', control: { rows: items.length, amount: control }, rows: items });
+  var base = yearly
+    ? { organization: org, period_from: month.slice(0, 4) + '-01-01', period_to: month.slice(0, 4) + '-12-31', mode: 'replace_period' }
+    : { organization: org, period_from: month, period_to: month.slice(0, 8) + ('0' + lastDay).slice(-2), mode: 'replace_period' };
+  var sfx = yearly ? '_year' : '';
+  var pf = merge_(base, { dataset: 'planfact' + sfx, control: { rows: items.length, amount: control }, rows: items });
   var payTotal = r2pf_(clients.reduce(function (s, x) { return s + x.payments; }, 0));
-  var pc = merge_(base, { dataset: 'planfact_clients', control: { rows: clients.length, amount: payTotal }, rows: clients });
-  return { payloads: [pf, pc], errors: errors, warnings: warnings, period: { from: from, to: to } };
+  var pc = merge_(base, { dataset: 'planfact' + sfx + '_clients', control: { rows: clients.length, amount: payTotal }, rows: clients });
+  return { payloads: [pf, pc], errors: errors, warnings: warnings, period: { from: from, to: to }, yearly: yearly };
 }
 
 function r2pf_(x) { return Math.round((x || 0) * 100) / 100; }
@@ -1695,9 +1714,13 @@ function readDataset_(name, filterFn) {
 function apiPlanFactMonths() {
   var v = dataVersion_(), key = 'pfm|' + v;
   var c = cacheGetJson_(key); if (c) return c;
-  var sh = getSpreadsheet_().getSheetByName(DATASETS.planfact.sheet), set = {};
+  var ss = getSpreadsheet_(), set = {}, years = {};
+  var sh = ss.getSheetByName(DATASETS.planfact.sheet);
   if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues().forEach(function (r) { if (r[0]) set[String(r[0]).slice(0, 7)] = 1; });
-  var out = Object.keys(set).sort().reverse();
+  var shy = ss.getSheetByName(DATASETS.planfact_year.sheet);
+  if (shy && shy.getLastRow() > 1) shy.getRange(2, 1, shy.getLastRow() - 1, 1).getDisplayValues().forEach(function (r) { if (r[0]) years[String(r[0]).slice(0, 4)] = 1; });
+  // місяці 'YYYY-MM' (нові першими), потім роки 'YYYY' (нові першими)
+  var out = Object.keys(set).sort().reverse().concat(Object.keys(years).sort().reverse());
   cachePutJson_(key, out);
   return out;
 }
@@ -1707,8 +1730,10 @@ function apiPlanFact(month) {
   var v = dataVersion_(), key = 'pf2|' + v + '|' + month;
   var c = cacheGetJson_(key); if (c) return c;
   var ss = getSpreadsheet_();
-  var items = readDataset_('planfact', function (o) { return o.month.slice(0, 7) === month; });
-  var clients = readDataset_('planfact_clients', function (o) { return o.month.slice(0, 7) === month; });
+  // month: 'YYYY-MM' — місячний звіт; 'YYYY' — річний
+  var yearly = String(month).length === 4, sfx = yearly ? '_year' : '', len = yearly ? 4 : 7;
+  var items = readDataset_('planfact' + sfx, function (o) { return o.month.slice(0, len) === month; });
+  var clients = readDataset_('planfact' + sfx + '_clients', function (o) { return o.month.slice(0, len) === month; });
   // назви продуктових груп — як на вкладці «Продажі» (аркуш _groups + правило 9.3)
   var gmap = {};
   var g = ss.getSheetByName(CONFIG.SHEET_GROUPS);
@@ -1726,7 +1751,7 @@ function apiPlanFact(month) {
   view.control = null;
   var ctl = ss.getSheetByName(CONFIG.SHEET_CONTROL);
   if (ctl && ctl.getLastRow() > 1) ctl.getRange(2, 1, ctl.getLastRow() - 1, 8).getDisplayValues().forEach(function (r) {
-    if (r[0] === 'planfact' && r[2].slice(0, 7) === month) { view.control = parseFloat(String(r[5]).replace(/[\s\u00a0]/g, '').replace(',', '.')); view.loaded = r[7]; }
+    if (r[0] === 'planfact' + sfx && r[2].slice(0, len) === month) { view.control = parseFloat(String(r[5]).replace(/[\s\u00a0]/g, '').replace(',', '.')); view.loaded = r[7]; }
   });
   view.groupOrder = view.groups.map(function (x) { return x.n; });
   cachePutJson_(key, view);
@@ -2078,6 +2103,7 @@ var PUBLIC_API = {
 // Перший аргумент кожного виклику — токен сесії
 var PRIVATE_API = {
   init: function () { return apiInit(); },
+  initPF: function () { return apiInitPF(); },
   period: function (year, period) { return apiPeriod(year, period); },
   clientItems: function (year, period, clientKey) { return apiClientItems(year, period, clientKey); },
   planfactMonths: function () { return apiPlanFactMonths(); },

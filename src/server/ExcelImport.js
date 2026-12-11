@@ -59,6 +59,9 @@ function processInbox() {
 
   // звіти, що 1С надсилає поштою (Розсилки звітів)
   try { processGmail_(started); } catch (err) { log_(ss, { source: 'gmail', status: 'ERROR', message: String(err) }); }
+
+  // Telegram-бот: перевірки даних і надсилання черги _tg_outbox
+  try { tgDataChecks_(); tgFlushOutbox_(); } catch (err) { log_(ss, { source: 'telegram', status: 'ERROR', message: String(err) }); }
 }
 
 /** Остаточно видаляє файли папки, старші за maxAgeHours (не в Кошик, щоб не займати місце). */

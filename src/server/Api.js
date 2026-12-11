@@ -62,7 +62,7 @@ function webApi_(name, args) {
  * Службова задача, яку власник запускає кнопкою "run" у редакторі.
  * Claude змінює її вміст під конкретну потребу (перебудувати групи, звірка тощо).
  */
-var RUN_TASK = function () { return statusReport_(); };
+var RUN_TASK = function () { return tgSetup_(); }; // налаштування Telegram-бота (Telegram.js)
 
 function statusReport_() {
   var ss = getSpreadsheet_(), lines = [];

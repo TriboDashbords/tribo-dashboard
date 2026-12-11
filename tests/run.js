@@ -73,7 +73,7 @@ const G = {
 const triboLoad = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const src = triboLoad('dist/server.js');
 const names = Object.keys(G);
-const T = new Function(...names, 'triboLoad', src + '\n;return {TRIBO_API, generateTestPayloads_, ingestPayload_, validatePayload_, readXlsxTable_, parse1cSalesTable_, findKeyCaseInsensitive_, syncGroups_, getOrCreateSheet_, safeDeleteRows_, parsePlanFactTable_, processGmail_, cleanupFolder_, buildPlanFact_};')(...names.map(n => G[n]), triboLoad);
+const T = new Function(...names, 'triboLoad', src + '\n;return {TRIBO_API, generateTestPayloads_, ingestPayload_, validatePayload_, readXlsxTable_, parse1cSalesTable_, findKeyCaseInsensitive_, syncGroups_, getOrCreateSheet_, safeDeleteRows_, parsePlanFactTable_, processGmail_, cleanupFolder_, buildPlanFact_, tgSetup_, tgFlushOutbox_, tgDataChecks_, tgChunks_, tgDataProblems_, getSpreadsheet_};')(...names.map(n => G[n]), triboLoad);
 
 console.log('1. Завантаження коду');
 ['doGet', 'doPost', 'api', 'processInbox', 'setup', 'onOpen', 'showToken', 'run'].forEach(f => ok(typeof T.TRIBO_API[f] === 'function', 'TRIBO_API.' + f));
@@ -250,6 +250,69 @@ console.log('9. Прибирання старих файлів Inbox');
   let i = 0; const folder = { getName: () => 'Оброблено', getFiles: () => ({ hasNext: () => i < list.length, next: () => list[i++] }) };
   const n = T.cleanupFolder_(folder, 24);
   ok(n === 1 && del.join() === 'old', 'видалено лише файл, старший за 24 год');
+}
+
+
+console.log('10. Telegram-бот');
+{
+  const calls = [];
+  G.UrlFetchApp.fetch = (u, o) => {
+    const m = u.split('/').pop(), p = JSON.parse(o.payload || '{}'); calls.push({ m, p, u });
+    const res = m === 'getMe' ? { ok: true, result: { username: 'test_bot' } } : { ok: true, result: {} };
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(res) };
+  };
+  const sent = () => calls.filter(c => c.m === 'sendMessage');
+  const post = (q, upd) => T.TRIBO_API.doPost({ parameter: q, postData: { contents: JSON.stringify(upd) } });
+  const msg = (id, chat, text, type) => ({ update_id: id, message: { chat: { id: chat, type: type || 'private' }, text } });
+
+  let r = T.tgSetup_();
+  ok(/TG_BOT_TOKEN/.test(r.join()) && !calls.length, 'без токена — зупинка з підказкою');
+  store.props.set('TG_BOT_TOKEN', '123:ABC');
+  r = T.tgSetup_();
+  const secret = store.props.get('TG_SECRET');
+  const wh = calls.find(c => c.m === 'setWebhook');
+  ok(secret && wh && wh.p.url.endsWith('?tg=' + secret) && !/123:ABC/.test(wh.p.url), 'webhook із секретом, без токена в адресі');
+  ok(SS.getSheetByName('_tg_outbox'), 'аркуш _tg_outbox створено');
+
+  const salesBefore = SS.getSheetByName('sales').getLastRow();
+  post({ tg: 'wrong' }, msg(1, 111, '/start'));
+  ok(!store.props.get('TG_OWNER_CHAT_ID') && !sent().length, 'невірний секрет — відхилено');
+  post({ tg: secret }, msg(2, 222, '/start', 'group'));
+  ok(!store.props.get('TG_OWNER_CHAT_ID'), 'група не може закріпитися');
+  post({ tg: secret }, msg(3, 111, '/start'));
+  ok(store.props.get('TG_OWNER_CHAT_ID') === '111' && sent().length === 1 && sent()[0].p.chat_id === '111', 'власника закріплено першим /start');
+  post({ tg: secret }, msg(4, 999, '/start'));
+  post({ tg: secret }, msg(5, 999, '/status'));
+  ok(store.props.get('TG_OWNER_CHAT_ID') === '111' && sent().length === 1, 'чужий чат — ігнорується');
+  post({ tg: secret }, msg(6, 111, '/status'));
+  ok(sent().length === 2 && /Стан даних/.test(sent()[1].p.text), '/status відповідає власнику');
+  post({ tg: secret }, msg(6, 111, '/status'));
+  ok(sent().length === 2, 'повтор того самого оновлення не обробляється');
+  ok(SS.getSheetByName('sales').getLastRow() === salesBefore, 'оновлення Telegram не потрапляють у прийом даних');
+
+  const ob = SS.getSheetByName('_tg_outbox');
+  ob.appendRow(['2026-12-11T09:00:00+02:00', 'prices', 'Звіт: усе без змін', 'skip', '', '']);
+  ob.appendRow(['2026-12-11T09:01:00+02:00', 'prices', '🔥 ГАРЯЧА ПРОПОЗИЦІЯ: тест', '', '', '']);
+  ob.appendRow(['2026-12-11T09:02:00+02:00', 'english_son', 'Lesson 1: cat', '', '', '']);
+  const n = T.tgFlushOutbox_();
+  ok(n === 2 && ob.getRange(3, 4).getValue() === 'sent' && ob.getRange(2, 4).getValue() === 'skip', 'черга: надіслано 2, skip пропущено');
+  ok(/Ціни на телевізори/.test(sent()[2].p.text), 'повідомлення з назвою теми');
+  ok(T.tgFlushOutbox_() === 0, 'повторно не надсилається');
+  post({ tg: secret }, msg(7, 111, '/prices'));
+  ok(/ГАРЯЧА|без змін/.test(sent()[sent().length - 1].p.text), '/prices показує останній звіт');
+
+  const parts = T.tgChunks_(('рядок\n').repeat(1500));
+  ok(parts.length === 3 && parts.every(p => p.length <= 4000) && parts.join('\n').length === 8999, 'довгий текст ділиться на частини ≤4000');
+
+  // перевірки даних: помилка в журналі → повідомлення в черзі
+  T.tgDataChecks_();
+  const rowsBefore = ob.getLastRow();
+  SS.getSheetByName('_log').appendRow(['2099-01-01T00:00:00+02:00', 'excel', 'sales', '', '', '', '', '', 'ERROR', 'тестова помилка']);
+  T.tgDataChecks_();
+  ok(ob.getLastRow() === rowsBefore + 1 && /тестова помилка/.test(ob.getRange(ob.getLastRow(), 3).getValue()), 'нова помилка завантаження → у черзі');
+  T.tgDataChecks_();
+  ok(ob.getLastRow() === rowsBefore + 1, 'та сама помилка вдруге не повідомляється');
+  ok(Array.isArray(T.tgDataProblems_(T.getSpreadsheet_())), 'перевірка собівартості та свіжості працює');
 }
 
 console.log(failed ? `\nПОМИЛОК: ${failed}` : '\nУсі перевірки пройдено.');

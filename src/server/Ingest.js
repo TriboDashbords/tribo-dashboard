@@ -10,6 +10,12 @@
 function doPost(e) {
   var t0 = Date.now();
   var payload;
+  // оновлення від Telegram-бота: /exec?tg=<секрет> (Telegram.js)
+  if (e && e.parameter && e.parameter.tg) {
+    var upd = null;
+    try { upd = JSON.parse(e.postData ? e.postData.contents : ''); } catch (err) {}
+    return tgWebhook_(e, upd);
+  }
   try {
     var body = e && e.postData ? e.postData.contents : '';
     payload = JSON.parse(body);

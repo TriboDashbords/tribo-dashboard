@@ -139,7 +139,7 @@
   .item-q { color: var(--muted); font-size: 12px; }
   .loading { text-align: center; padding: 40px 0; color: var(--muted); }
   .err { white-space: pre-wrap; }
-  @media (min-width: 720px) { .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .two .card { margin-bottom: 0; } }
+  @media (min-width: 720px) { .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; } .two .card { margin-bottom: 0; } }
   /* Стиль Дії (дизайн-код Мінцифри): #E7EEF3 / #000 / #FFF / #F2F2F2 / акцент #FFB800,
      стани #DB3E3E · #FFD600 · #04C65D; шрифт e-Ukraine; м'які радіальні градієнти; чорні «таблетки». */
   :root {
@@ -220,7 +220,13 @@
   .gfbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin: 4px 0 10px; border-radius: 16px; background: var(--chip, rgba(0,0,0,.05)); }
   .gfbar .nm { flex: 1; min-width: 0; font-size: 14px; }
   .gfbar .chip { white-space: nowrap; }
-  .cl.sel > .row .nm { font-weight: 700; }
+  .cl.gsel > .row .nm { font-weight: 700; }
+  @media (min-width: 900px) { #pfclients { position: sticky; top: 12px; align-self: start; max-height: calc(100vh - 24px); overflow-y: auto; } }
+  .it.pick { cursor: pointer; border-radius: 14px; }
+  .it.pick:hover { background: rgba(0,0,0,.03); }
+  .it.on { background: rgba(255,184,0,.14); box-shadow: inset 3px 0 0 #FFB800; }
+  .it .clk { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; margin-left: 4px; }
+  .it.on .clk { color: inherit; }
   .sub .qty { font-weight: 600; color: var(--text-2, inherit); }
   .it .r1 { display: flex; justify-content: space-between; gap: 10px; }
   .it .r1 b { white-space: nowrap; font-weight: 650; }
@@ -241,7 +247,7 @@
   </header>
   <nav class="tabs" id="tabs"></nav>
   <div id="app"><div class="loading">Завантаження даних…</div></div>
-  <div class="ver">версія 2026-12-29 08:31 UTC</div>
+  <div class="ver">версія 2026-12-29 09:53 UTC</div>
 </div>
 
 <script>
@@ -556,7 +562,7 @@
       if (open) h += itemsHtml(c);
       h += '</div>';
     }
-    if (!list.length) h += '<div class="muted" style="padding:10px 0">' + (PF.gf && !q ? 'У цій групі продажів клієнтам немає' : 'Нічого не знайдено') + '</div>';
+    if (!list.length) h += '<div class="muted" style="padding:10px 0">' + ((PF.gf || PF.itf) && !q ? 'У цій групі продажів клієнтам немає' : 'Нічого не знайдено') + '</div>';
     h += '</div>';
     if (!q && !S.showAll && list.length > 20) h += '<button class="btn full" id="all">Показати всіх (' + list.length + ')</button>';
     h += '<div class="muted" style="font-size:12px;margin-top:8px">Натисніть на клієнта — його топ-5 продуктів. Суми в тис. грн без ПДВ.</div>';
@@ -621,7 +627,7 @@
   }
 
   /* ===================== Маржа (звіт план-факт, лише факт) ===================== */
-  var PF = { month: null, cache: {}, gopen: {}, copen: {}, cgopen: {}, sgopen: {}, gf: null, q: '', showAll: false, chart: null, otherOpen: false };
+  var PF = { month: null, cache: {}, gopen: {}, copen: {}, cgopen: {}, sgopen: {}, gf: null, itf: null, q: '', showAll: false, chart: null, otherOpen: false };
   function isYear(k) { return String(k).length === 4; }
   function monthLabel(ym) { return isYear(ym) ? 'Рік ' + ym : MONTHS[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
   function rent(o) { return o.c ? o.pr / o.c * 100 : null; }
@@ -659,19 +665,20 @@
   function bindPFChips() {
     var chips = document.getElementById('pfchips');
     Array.prototype.forEach.call(chips.querySelectorAll('.chip'), function (b) {
-      b.onclick = function () { var m = b.getAttribute('data-m'); if (m !== PF.month) { PF.month = m; PF.gopen = {}; PF.copen = {}; PF.cgopen = {}; PF.sgopen = {}; PF.gf = null; render(); } };
+      b.onclick = function () { var m = b.getAttribute('data-m'); if (m !== PF.month) { PF.month = m; PF.gopen = {}; PF.copen = {}; PF.cgopen = {}; PF.sgopen = {}; PF.gf = null; PF.itf = null; render(); } };
     });
     var sel = chips.querySelector('[aria-pressed="true"]');
     if (sel) chips.scrollLeft = Math.max(0, sel.offsetLeft - chips.clientWidth / 2 + sel.clientWidth / 2);
   }
   function money(x) { return x === null ? '—' : new Intl.NumberFormat('uk-UA', { minimumFractionDigits: x < 100 ? 2 : 0, maximumFractionDigits: x < 100 ? 2 : 0 }).format(x); }
-  function itemRows(items) {
+  function itemRows(items, pick) {
     var h = '<div class="its">';
     items.forEach(function (it, i) {
       var per = it.u || 'од.';
       var price = it.q ? it.f / it.q : null, unitCost = it.q ? it.c / it.q : null;
-      h += '<div class="it"><span class="rk">' + (i + 1) + '</span><div class="nm">' +
-        '<div class="r1"><span>' + esc(it.n) + '</span><b class="num">' + tys(it.f) + '</b></div>' +
+      var ik = it.k || it.n, on = pick && PF.itf && PF.itf.k === ik;
+      h += '<div class="it' + (pick ? ' pick' : '') + (on ? ' on' : '') + '"' + (pick ? ' data-it="' + esc(ik) + '" data-itn="' + esc(it.n) + '" title="Показати клієнтів по позиції"' : '') + '><span class="rk">' + (i + 1) + '</span><div class="nm">' +
+        '<div class="r1"><span>' + esc(it.n) + (pick ? ' <span class="clk">' + (on ? '✓ клієнти' : 'клієнти ›') + '</span>' : '') + '</span><b class="num">' + tys(it.f) + '</b></div>' +
         '<div class="sub num">' + esc(qtyTxt(it)) + ' · ціна й собівартість у грн</div>' +
         '<div class="mx num">' +
           '<span><i>Ціна/' + esc(per) + '</i>' + money(price) + '</span>' +
@@ -691,13 +698,14 @@
   }
   function qPrefix(g) { var t = quTxt(g); return t ? '<b class="qty">' + esc(t) + '</b> · ' : ''; }
   function subOrItems(g, key) {
-    if (!g.sg || !g.sg.length) return itemRows(g.it);
+    var pick = key.slice(0, 2) === 'G|';
+    if (!g.sg || !g.sg.length) return itemRows(g.it, pick);
     var h = '';
     g.sg.forEach(function (x) {
       var k = key + '|' + x.n, o = !!PF.sgopen[k];
       h += '<div class="sg"><button class="row sg-row" data-sg="' + esc(k) + '"><span class="nm">' + esc(x.n.replace(/^\([\d.]+\)\s*-?\s*/, '')) +
         '<span class="sub">' + qPrefix(x) + x.it.length + ' прод.</span></span><span class="vals num"><b>' + tys(x.f) + '</b><span class="' + (x.pr < 0 ? 'neg' : '') + '">' + rentTxt(x) + '</span></span><span class="caret">' + (o ? '▾' : '▸') + '</span></button>';
-      if (o) h += itemRows(x.it);
+      if (o) h += itemRows(x.it, pick);
       h += '</div>';
     });
     return h;
@@ -712,7 +720,7 @@
     h += '<div class="thead"><span>Група</span><span>тис. грн · рентаб.</span></div>';
     d.groups.forEach(function (g, i) {
       var open = !!PF.gopen[g.n];
-      h += '<div class="cl' + (open ? ' open' : '') + (PF.gf === g.n ? ' sel' : '') + '"><button class="row" data-g="' + esc(g.n) + '">' +
+      h += '<div class="cl' + (open ? ' open' : '') + (PF.gf === g.n ? ' gsel' : '') + '"><button class="row" data-g="' + esc(g.n) + '">' +
         '<span class="sw" style="background:' + pfColor(d, g.n) + '"></span><span class="nm">' + esc(g.n) + '<span class="sub">' + qPrefix(g) + pct(g.f, t) + ' · ' + (g.sg && g.sg.length ? g.sg.length + ' підгруп · ' : '') + g.it.length + ' прод.</span></span>' +
         '<span class="vals num"><b>' + tys(g.f) + '</b><span class="' + (g.pr < 0 ? 'neg' : '') + '">' + rentTxt(g) + '</span></span><span class="caret">' + (open ? '▾' : '▸') + '</span></button>';
       if (open) h += subOrItems(g, 'G|' + g.n);
@@ -769,6 +777,7 @@
   // 2) Клієнти: стовпчикова діаграма-рейтинг, розгортання → групи → продукти
   // Клієнти з урахуванням фільтра за групою (PF.gf): лише ті, хто купував групу, суми — по цій групі
   function pfClientList(d) {
+    if (PF.itf) return pfItemClients(d);
     if (!PF.gf) return d.clients;
     var key = (PF.month || '') + '|' + PF.gf;
     if (PF.cfCache && PF.cfCache.key === key && PF.cfCache.d === d) return PF.cfCache.list;
@@ -782,7 +791,32 @@
     PF.cfCache = { key: key, d: d, list: list };
     return list;
   }
+  // Клієнти, що купували одну позицію: суми по позиції, у розгортанні — лише ця позиція
+  function pfItemClients(d) {
+    var key = (PF.month || '') + '|it|' + PF.itf.k;
+    if (PF.cfCache && PF.cfCache.key === key && PF.cfCache.d === d) return PF.cfCache.list;
+    var list = [];
+    d.clients.forEach(function (c) {
+      var found = null;
+      for (var i = 0; i < c.g.length && !found; i++) {
+        var its = c.g[i].it;
+        for (var j = 0; j < its.length; j++) if ((its[j].k || its[j].n) === PF.itf.k) { found = { g: c.g[i], it: its[j] }; break; }
+      }
+      if (found) list.push({ n: c.n, key: c.key, rg: c.rg, f: found.it.f, pr: found.it.pr, c: found.it.c, it1: found.it,
+        g: [{ n: found.g.n, f: found.it.f, pr: found.it.pr, c: found.it.c, it: [found.it], qu: {} }] });
+    });
+    list.sort(function (a, b) { return b.f - a.f; });
+    PF.cfCache = { key: key, d: d, list: list };
+    return list;
+  }
+  function setItemFilter(k, n) {
+    PF.itf = k && !(PF.itf && PF.itf.k === k) ? { k: k, n: n } : null; PF.showAll = false;
+    if (PF.rerClients) PF.rerClients();
+    var box = document.getElementById('pfclients');
+    if (PF.itf && box && window.innerWidth < 900) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
   function setGroupFilter(n) {
+    PF.itf = null;
     PF.gf = n && n !== 'Інше' ? n : null; PF.showAll = false;
     if (PF.rerClients) PF.rerClients();
   }
@@ -792,7 +826,8 @@
     var limit = PF.showAll || q ? list.length : Math.min(15, list.length);
     var max = all.length ? all[0].f || 1 : 1, t = PF.gf ? all.reduce(function (s, c) { return s + c.f; }, 0) : d.totals.f;
     var h = '<h2>Клієнти <span class="muted" style="font-weight:400">· ' + all.length + '</span></h2>';
-    if (PF.gf) h += '<div class="gfbar"><span class="sw" style="background:' + pfColor(d, PF.gf) + '"></span><span class="nm">Група: <b>' + esc(PF.gf.replace(/^\([\d.]+\)\s*-?\s*/, '')) + '</b><span class="sub">клієнти, що купували цю групу · суми по групі</span></span><button class="chip" id="pfgf" aria-label="Показати всіх клієнтів">Усі клієнти ✕</button></div>';
+    if (PF.itf) h += '<div class="gfbar"><span class="nm">Позиція: <b>' + esc(PF.itf.n) + '</b><span class="sub">клієнти, що її купували · кількість, сума й рентабельність по позиції</span></span><button class="chip" id="pfitx" aria-label="Прибрати фільтр позиції">' + (PF.gf ? 'Уся група' : 'Усі клієнти') + ' ✕</button></div>';
+    else if (PF.gf) h += '<div class="gfbar"><span class="sw" style="background:' + pfColor(d, PF.gf) + '"></span><span class="nm">Група: <b>' + esc(PF.gf.replace(/^\([\d.]+\)\s*-?\s*/, '')) + '</b><span class="sub">клієнти, що купували цю групу · суми по групі</span></span><button class="chip" id="pfgf" aria-label="Показати всіх клієнтів">Усі клієнти ✕</button></div>';
     h += '<input class="search" id="pfq" type="search" placeholder="Пошук клієнта" value="' + esc(PF.q) + '" autocomplete="off">';
     for (var i = 0; i < limit; i++) {
       var c = list[i], open = !!PF.copen[c.key];
@@ -800,7 +835,7 @@
         '<span class="rk">' + (all.indexOf(c) + 1) + '</span><span class="nm">' + esc(c.n) +
         (c.rg && c.rg !== 'Украина' ? ' <span class="badge">' + esc(c.rg) + '</span>' : '') +
         '<span class="gbar"><i style="width:' + Math.max(1.5, c.f / max * 100).toFixed(1) + '%"></i></span>' +
-        '<span class="sub">' + pct(c.f, t) + ' · рентаб. ' + rentTxt(c) + '</span></span>' +
+        '<span class="sub">' + (c.it1 ? '<b class="qty">' + esc(qtyTxt(c.it1)) + '</b> · ' : '') + pct(c.f, t) + ' · рентаб. ' + rentTxt(c) + '</span></span>' +
         '<span class="vals num"><b>' + tys(c.f) + '</b><span class="mg' + (c.pr < 0 ? ' neg' : '') + '">маржа ' + tys(c.pr) + '</span></span><span class="caret">' + (open ? '▾' : '▸') + '</span></button>';
       if (open) {
         c.g.forEach(function (g) {
@@ -823,6 +858,8 @@
     var rer = function () { box.innerHTML = pfClientsHtml(d); bindQ(); };
     PF.rerClients = rer;
     gbox.onclick = function (e) {
+      var itb = e.target.closest('[data-it]');
+      if (itb) { setItemFilter(itb.getAttribute('data-it'), itb.getAttribute('data-itn')); gbox.innerHTML = pfGroupsHtml(d); drawPFPie(d); return; }
       var sgb = e.target.closest('[data-sg]');
       if (sgb) { var sk = sgb.getAttribute('data-sg'); PF.sgopen[sk] = !PF.sgopen[sk]; gbox.innerHTML = pfGroupsHtml(d); drawPFPie(d); return; }
       var lg = e.target.closest('[data-lg]');
@@ -845,7 +882,8 @@
       var q = document.getElementById('pfq');
       q.oninput = function () { PF.q = q.value; var pos = q.selectionStart; rer(); var n = document.getElementById('pfq'); n.focus(); n.setSelectionRange(pos, pos); };
       var all = document.getElementById('pfall'); if (all) all.onclick = function () { PF.showAll = true; rer(); };
-      var gf = document.getElementById('pfgf'); if (gf) gf.onclick = function () { setGroupFilter(null); };
+      var gf = document.getElementById('pfgf'); if (gf) gf.onclick = function () { setGroupFilter(null); document.getElementById('pfgroups').innerHTML = pfGroupsHtml(d); drawPFPie(d); };
+      var ix = document.getElementById('pfitx'); if (ix) ix.onclick = function () { setItemFilter(null); document.getElementById('pfgroups').innerHTML = pfGroupsHtml(d); drawPFPie(d); };
     }
     box.onclick = function (e) {
       var sgc = e.target.closest('[data-sg]');

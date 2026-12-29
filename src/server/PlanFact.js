@@ -166,7 +166,7 @@ function apiPlanFactMonths() {
 
 /** Дані вкладки за місяць 'YYYY-MM' (лише ФАКТ). */
 function apiPlanFact(month) {
-  var v = dataVersion_(), key = 'pf2|' + v + '|' + month;
+  var v = dataVersion_(), key = 'pf3|' + v + '|' + month;
   var c = cacheGetJson_(key); if (c) return c;
   var ss = getSpreadsheet_();
   // month: 'YYYY-MM' — місячний звіт; 'YYYY' — річний
@@ -238,7 +238,7 @@ function buildPlanFact_(items, clientRows, gmap, units) {
   }
   function itemsOut(map) {
     return Object.keys(map).map(function (k) {
-      var o = fin(map[k]);
+      var o = fin(map[k]); o.k = k;
       // у звіті план-факт кількість — в одиницях 1С (переважно «тис.шт»); показуємо в штуках.
       // Невідома одиниця (товару немає у звіті «Продажі») — теж тис.шт.
       if (!o.u) o.u = 'тис.шт';
